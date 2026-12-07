@@ -11,4 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: make build
+        uses: ./.github/actions/zeropath-runner
+        with:
+          command: "[\"make\",\"build\"]"
+          step: "build · step 2 · make"
+          runner-activity-url: "https://staging.branch.zeropath.com/app/cicd?view=runner-activity&repository=d5c78a67-18cd-4221-90c6-c680cc57c8ec&organizationId=org_01KQZE8ZMX17JPXFK1KCMJTJ8Z"

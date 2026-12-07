@@ -1,0 +1,98 @@
+name: ZeroPath build evidence
+description: Inspect a build command's tracked inputs and output, with an optional Linux TCP port policy.
+inputs:
+  command:
+    description: Build command as a JSON array of arguments
+    required: true
+  step:
+    description: Build step name in the receipt
+    default: Build
+  mask-env:
+    description: Names of single-line secrets to redact, one variable name per line
+    default: ''
+  allow-tcp-ports:
+    description: Comma-separated allowed TCP ports, or none to deny all new TCP connections on Linux
+    default: ''
+  sbom:
+    description: Relative path to the build command's CycloneDX JSON output
+    default: ''
+  network-interface:
+    description: Dedicated job interface to observe with TShark and dumpcap permissions
+    default: ''
+  dns-baseline:
+    description: Path to a reviewed list of DNS names, one per line
+    default: ''
+  dns-baseline-sha256:
+    description: Expected SHA-256 of the reviewed DNS baseline file
+    default: ''
+  upload:
+    description: Save the receipt as a GitHub Actions artifact for seven days
+    default: 'true'
+  runner-activity-url:
+    description: HTTPS URL of Runner activity opened from this repository in ZeroPath
+    default: ''
+  history-url:
+    description: Repository enrollment URL for recording build history using GitHub job identity
+    default: ''
+outputs:
+  artifact-id:
+    description: GitHub artifact ID for the saved receipt
+    value: ${{ steps.save.outputs.artifact-id }}
+  artifact-url:
+    description: GitHub URL for the saved receipt
+    value: ${{ steps.save.outputs.artifact-url }}
+  report:
+    description: Path to the step evidence JSON on the runner
+    value: ${{ steps.capture.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - id: capture
+      shell: bash
+      env:
+        ZP_GITHUB_CHECK_RUN_ID: ${{ job.check_run_id }}
+        ZP_BUILD_ARGV: ${{ inputs.command }}
+        ZP_STEP: ${{ inputs.step }}
+        ZP_MASK_ENV: ${{ inputs.mask-env }}
+        ZP_SBOM: ${{ inputs.sbom }}
+        ZP_NETWORK_INTERFACE: ${{ inputs.network-interface }}
+        ZP_DNS_BASELINE: ${{ inputs.dns-baseline }}
+        ZP_DNS_BASELINE_SHA256: ${{ inputs.dns-baseline-sha256 }}
+        ZP_TCP_PORTS: ${{ inputs.allow-tcp-ports }}
+      run: |
+        report="$(mktemp -d "$RUNNER_TEMP/zeropath.XXXXXXXX")/step.json"
+        echo "receipt_id=$(basename "$(dirname "$report")")" >> "$GITHUB_OUTPUT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        python3 -I "$GITHUB_ACTION_PATH" ci --step "$ZP_STEP" --output "$report"
+    - name: Save build evidence
+      id: save
+      if: ${{ !cancelled() && inputs.upload == 'true' && steps.capture.outputs.report != '' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: zeropath-${{ github.job }}-${{ github.run_attempt }}-${{ steps.capture.outputs.receipt_id }}
+        path: ${{ steps.capture.outputs.report }}
+        if-no-files-found: error
+        retention-days: 7
+    - name: Link build evidence
+      if: ${{ !cancelled() && steps.save.outputs.artifact-url != '' }}
+      shell: bash
+      env:
+        RECEIPT_URL: ${{ steps.save.outputs.artifact-url }}
+        RECEIPT_ID: ${{ steps.save.outputs.artifact-id }}
+        RUNNER_ACTIVITY_URL: ${{ inputs.runner-activity-url }}
+      run: |
+        if [[ -n "$RUNNER_ACTIVITY_URL" ]]; then
+          url=$(python3 -I "$GITHUB_ACTION_PATH" report-link "$RUNNER_ACTIVITY_URL" "$RECEIPT_ID")
+          echo "[Open build report in ZeroPath]($url)" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "[Download build evidence]($RECEIPT_URL)" >> "$GITHUB_STEP_SUMMARY"
+    - name: Record build history
+      if: ${{ !cancelled() && inputs.history-url != '' && steps.save.outputs.artifact-id != '' }}
+      shell: bash
+      env:
+        HISTORY_URL: ${{ inputs.history-url }}
+        RECEIPT_ID: ${{ steps.save.outputs.artifact-id }}
+      run: |
+        if ! python3 -I "$GITHUB_ACTION_PATH" publish "$HISTORY_URL" "$RECEIPT_ID"; then
+          echo "::warning::ZeroPath could not record build history. The provider artifact is still available."
+        fi
