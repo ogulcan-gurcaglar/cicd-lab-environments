@@ -11,4 +11,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: make build
+        uses: ./.github/actions/zeropath-runtime
+        with:
+          command: "[\"make\",\"build\"]"
+          step: "build step 2"
+          network-interface: auto
+          runtime-url: "https://staging.branch.zeropath.com/app/cicd?view=runtime&repository=d5c78a67-18cd-4221-90c6-c680cc57c8ec&organizationId=org_01KQZE8ZMX17JPXFK1KCMJTJ8Z"
+  zeropath-runtime-publish:
+    needs: ["build"]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          sparse-checkout: .github/actions/zeropath-runtime
+          persist-credentials: false
+      - name: Publish ZeroPath runtime monitoring
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/actions/zeropath-runtime publish-run "https://staging.branch.zeropath.com/api/cicd/runtime/1b8b0477-6ee4-4497-b150-9d06b51b3615"
