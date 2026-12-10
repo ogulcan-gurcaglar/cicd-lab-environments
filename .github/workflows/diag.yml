@@ -5,17 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  capture:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3]
+  spike:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch
-        uses: ./.github/actions/zeropath-runtime
-        with:
-          command: '["bash","-c","curl -sS -o /dev/null https://example.org && echo changed >> README.md"]'
-          step: capture
-          network-interface: auto
+      - uses: ./.github/actions/spike
+      - run: curl -sS -o /dev/null https://example.org && echo done

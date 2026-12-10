@@ -1,0 +1,8 @@
+name: spike
+inputs:
+  job-id:
+    default: ${{ job.check_run_id }}
+runs:
+  using: node24
+  main: main.js
+  post: post.js
