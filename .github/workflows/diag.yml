@@ -5,21 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  latest:
+  exact:
+    strategy:
+      matrix:
+        n: [1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          cat /etc/os-release | head -3
-          for t in tshark dumpcap tcpdump tcpflow python3 ip ss conntrack bpftrace; do printf '%s: ' $t; command -v $t || echo missing; done
-          ls /etc/apt/sources.list.d/; cat /etc/apt/sources.list 2>/dev/null | grep -v '^#' | head; for f in /etc/apt/sources.list.d/*; do echo "== $f"; head -8 "$f"; done
-          sudo apt-get update 2>&1 | tail -15
-          apt-cache policy tshark tcpdump | head -12
-          python3 -c 'import socket;s=socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.ntohs(3));print("af_packet ok")' || sudo python3 -c 'import socket;s=socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.ntohs(3));print("af_packet ok with sudo")'
-  noble:
-    runs-on: ubuntu-24.04
-    steps:
-      - run: |
-          cat /etc/os-release | head -3
-          for t in tshark dumpcap tcpdump; do printf '%s: ' $t; command -v $t || echo missing; done
-          sudo apt-get update 2>&1 | tail -5
-          apt-cache policy tshark | head -4
+          set -x
+          sudo -n true
+          command -v dumpcap || { sudo -n apt-get update -q && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark; } && echo INSTALL_OK || echo INSTALL_FAIL
+          command -v dumpcap || true
+          grep -c . /etc/apt/apt-mirrors.txt; cat /etc/apt/apt-mirrors.txt | head
