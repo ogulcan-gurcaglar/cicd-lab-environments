@@ -1,0 +1,131 @@
+name: ZeroPath runtime monitoring
+description: Run a build command with ZeroPath runtime monitoring.
+inputs:
+  command:
+    description: Build command as a JSON array of arguments
+    required: true
+  step:
+    description: Step name in the run report
+    default: Build
+  mask-env:
+    description: Names of single-line secrets to redact, one variable name per line
+    default: ''
+  allow-tcp-ports:
+    description: Comma-separated allowed TCP ports, or none to deny all new TCP connections on Linux
+    default: ''
+  sbom:
+    description: Relative path to the build command's CycloneDX JSON output
+    default: ''
+  network-interface:
+    description: Network interface to record with TShark, or auto to prepare TShark and use the default route's interface on Linux
+    default: ''
+  dns-baseline:
+    description: Path to a reviewed list of DNS names, one per line
+    default: ''
+  dns-baseline-sha256:
+    description: Expected SHA-256 of the reviewed DNS baseline file
+    default: ''
+  upload:
+    description: Save the run report as a GitHub Actions artifact for seven days
+    default: 'true'
+  runtime-url:
+    description: HTTPS URL of the Runtime page opened from this repository in ZeroPath
+    default: ''
+  runner-activity-url:
+    description: Alias of runtime-url
+    default: ''
+  history-url:
+    description: ZeroPath URL for recording runs using GitHub job identity
+    default: ''
+outputs:
+  artifact-id:
+    description: GitHub artifact ID for the saved run report
+    value: ${{ steps.save.outputs.artifact-id }}
+  artifact-url:
+    description: GitHub URL for the saved run report
+    value: ${{ steps.save.outputs.artifact-url }}
+  report:
+    description: Path to the step evidence JSON on the runner
+    value: ${{ steps.capture.outputs.report }}
+  summary:
+    description: One-line summary of the run
+    value: ${{ steps.summarize.outputs.summary }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare network recording
+      id: network
+      if: ${{ inputs.network-interface == 'auto' && runner.os == 'Linux' && runner.environment == 'github-hosted' }}
+      shell: bash
+      run: |
+        prepare() {
+          sudo -n true || return 1
+          command -v dumpcap >/dev/null || { sudo -n apt-get update -q && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark; } || return 1
+          sudo -n setcap cap_net_raw,cap_net_admin+eip "$(command -v dumpcap)" || return 1
+          interface=$(ip route show default | awk '/^default/ {for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
+          [[ -n "$interface" ]] || return 1
+          echo "interface=$interface" >> "$GITHUB_OUTPUT"
+        }
+        if ! prepare; then
+          echo "::warning::ZeroPath runtime monitoring could not prepare network recording."
+        fi
+    - id: capture
+      name: Run with runtime monitoring
+      shell: bash
+      env:
+        ZP_GITHUB_CHECK_RUN_ID: ${{ job.check_run_id }}
+        ZP_BUILD_ARGV: ${{ inputs.command }}
+        ZP_STEP: ${{ inputs.step }}
+        ZP_MASK_ENV: ${{ inputs.mask-env }}
+        ZP_SBOM: ${{ inputs.sbom }}
+        ZP_NETWORK_INTERFACE: ${{ inputs.network-interface == 'auto' && steps.network.outputs.interface || inputs.network-interface != 'auto' && inputs.network-interface || '' }}
+        ZP_DNS_BASELINE: ${{ inputs.dns-baseline }}
+        ZP_DNS_BASELINE_SHA256: ${{ inputs.dns-baseline-sha256 }}
+        ZP_TCP_PORTS: ${{ inputs.allow-tcp-ports }}
+      run: |
+        report="$(mktemp -d "$RUNNER_TEMP/zeropath.XXXXXXXX")/step.json"
+        echo "receipt_id=$(basename "$(dirname "$report")")" >> "$GITHUB_OUTPUT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        python3 -I "$GITHUB_ACTION_PATH" ci --step "$ZP_STEP" --output "$report"
+    - name: Save run report
+      id: save
+      if: ${{ !cancelled() && inputs.upload == 'true' && steps.capture.outputs.report != '' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: zeropath-${{ github.job }}-${{ github.run_attempt }}-${{ steps.capture.outputs.receipt_id }}
+        path: ${{ steps.capture.outputs.report }}
+        if-no-files-found: error
+        retention-days: 7
+    - name: Summarize run
+      id: summarize
+      if: ${{ !cancelled() && steps.capture.outputs.report != '' }}
+      shell: bash
+      env:
+        REPORT: ${{ steps.capture.outputs.report }}
+        RUNTIME_URL: ${{ inputs.runtime-url || inputs.runner-activity-url }}
+        RECEIPT_URL: ${{ steps.save.outputs.artifact-url }}
+        RECEIPT_ID: ${{ steps.save.outputs.artifact-id }}
+      run: |
+        link_args=()
+        if [[ -n "$RUNTIME_URL" && -n "$RECEIPT_ID" ]]; then
+          link_args=("$RUNTIME_URL" "$RECEIPT_ID")
+        fi
+        if line=$(python3 -I "$GITHUB_ACTION_PATH" summary "$REPORT" "${link_args[@]}"); then
+          echo "summary=$line" >> "$GITHUB_OUTPUT"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::warning::ZeroPath runtime monitoring could not summarize this run."
+        fi
+        if [[ -n "$RECEIPT_URL" ]]; then
+          echo "[Download run report]($RECEIPT_URL)" >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Publish run
+      if: ${{ !cancelled() && inputs.history-url != '' && steps.save.outputs.artifact-id != '' }}
+      shell: bash
+      env:
+        HISTORY_URL: ${{ inputs.history-url }}
+        RECEIPT_ID: ${{ steps.save.outputs.artifact-id }}
+      run: |
+        if ! python3 -I "$GITHUB_ACTION_PATH" publish "$HISTORY_URL" "$RECEIPT_ID"; then
+          echo "::warning::ZeroPath could not record this run. The provider artifact is still available."
+        fi
