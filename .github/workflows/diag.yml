@@ -5,15 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
-  exact:
+  capture:
     strategy:
+      fail-fast: false
       matrix:
         n: [1, 2, 3]
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          set -x
-          sudo -n true
-          command -v dumpcap || { sudo -n apt-get update -q && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark; } && echo INSTALL_OK || echo INSTALL_FAIL
-          command -v dumpcap || true
-          grep -c . /etc/apt/apt-mirrors.txt; cat /etc/apt/apt-mirrors.txt | head
+      - uses: actions/checkout@v4
+      - name: Fetch
+        uses: ./.github/actions/zeropath-runtime
+        with:
+          command: '["bash","-c","curl -sS -o /dev/null https://example.org && echo changed >> README.md"]'
+          step: capture
+          network-interface: auto

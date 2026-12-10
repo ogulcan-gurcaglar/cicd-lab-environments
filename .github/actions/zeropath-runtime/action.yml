@@ -60,7 +60,11 @@ runs:
       run: |
         prepare() {
           sudo -n true || return 1
-          command -v dumpcap >/dev/null || { sudo -n apt-get update -q && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark; } || return 1
+          for attempt in 1 2 3; do
+            command -v dumpcap >/dev/null && break
+            { sudo -n apt-get update -q && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark; } || sleep 5
+          done
+          command -v dumpcap >/dev/null || return 1
           sudo -n setcap cap_net_raw,cap_net_admin+eip "$(command -v dumpcap)" || return 1
           interface=$(ip route show default | awk '/^default/ {for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
           [[ -n "$interface" ]] || return 1
