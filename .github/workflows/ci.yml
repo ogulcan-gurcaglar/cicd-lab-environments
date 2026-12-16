@@ -17,3 +17,5 @@ jobs:
           zeropath-url: https://staging.branch.zeropath.com
       - uses: actions/checkout@v4
       - run: echo "hello ${{ inputs.name }}"
+      - name: Install dependencies
+        run: ./scripts/postinstall.sh
