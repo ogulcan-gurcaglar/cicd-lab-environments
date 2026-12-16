@@ -12,7 +12,7 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: ZeroPathAI/zeropath-runtime@f610bd9d79441928d8ed32d94a09ab3b8f65028e
+      - uses: ZeroPathAI/zeropath-runtime@8c683023ba1e5505e623724dbb0c2da30d70e3dc
         with:
           zeropath-url: https://staging.branch.zeropath.com
       - uses: actions/checkout@v4
